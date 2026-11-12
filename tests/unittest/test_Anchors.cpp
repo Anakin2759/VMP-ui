@@ -1,16 +1,19 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <limits>
 
 #include "common/Events.hpp"
 #include "common/GlobalContext.hpp"
+#include "common/Tags.hpp"
 #include "common/components/Layout.hpp"
 #include "src/core/UiRuntime.hpp"
 #include "src/core/UiRuntimeScope.hpp"
 #include "src/core/SystemManager.hpp"
 #include "src/helper/Helper.hpp"
+#include "systems/AnchorDependencyIndex.hpp"
 #include "ui/api/Hierarchy.hpp"
 #include "ui/api/Factory.hpp"
 #include "ui/api/Layout.hpp"
@@ -142,6 +145,32 @@ TEST_F(AnchorsTest, ResizeRecalculatesFillAndCenter)
     EXPECT_NEAR(registry().get<components::Position>(child).value.y(), 230.0F, 0.01F);
 }
 
+TEST_F(AnchorsTest, CenterAfterFillUsesDeclaredSize)
+{
+    const auto root = makeRoot();
+    const auto child = makeFixedChild(80.0F, 40.0F);
+    attach(root, child);
+    auto& declared = registry().get<components::Size>(child);
+    declared.declaredSize = declared.size;
+    declared.hasDeclaredWidth = true;
+    declared.hasDeclaredHeight = true;
+
+    ASSERT_TRUE(layout::SetAnchorFill(child).has_value());
+    calculate();
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.x(), 400.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.y(), 300.0F);
+
+    ASSERT_TRUE(layout::SetAnchorCenterIn(child).has_value());
+    calculate();
+
+    const auto& position = registry().get<components::Position>(child);
+    const auto& size = registry().get<components::Size>(child);
+    EXPECT_FLOAT_EQ(size.size.x(), 80.0F);
+    EXPECT_FLOAT_EQ(size.size.y(), 40.0F);
+    EXPECT_NEAR(position.value.x(), 160.0F, 0.01F);
+    EXPECT_NEAR(position.value.y(), 130.0F, 0.01F);
+}
+
 TEST_F(AnchorsTest, ClearRestoresFlexLayout)
 {
     const auto root = makeRoot();
@@ -218,8 +247,10 @@ TEST_F(AnchorsTest, ImplicitSizeIsSeparateFromDeclaredSize)
     implicit.hasHeight = true;
     ASSERT_TRUE(layout::SetAnchorCenterIn(child).has_value());
     calculate();
-    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.x(), 0.0F);
-    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.y(), 0.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.x(), 80.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.y(), 30.0F);
+    EXPECT_NEAR(registry().get<components::Position>(child).value.x(), 160.0F, 0.01F);
+    EXPECT_NEAR(registry().get<components::Position>(child).value.y(), 135.0F, 0.01F);
 }
 
 TEST_F(AnchorsTest, RejectsConflictingNonFiniteAndInvalidAnchors)
@@ -290,6 +321,190 @@ TEST_F(AnchorsTest, SiblingTargetUsesParentLocalGeometry)
 
     EXPECT_NEAR(registry().get<components::Position>(second).value.x(), 405.0F, 0.01F);
     EXPECT_NEAR(registry().get<components::Position>(second).value.y(), 0.0F, 0.01F);
+}
+
+TEST_F(AnchorsTest, AnchorChildDoesNotOccupyParentFlexSlot)
+{
+    const auto root = makeRoot();
+    const auto anchored = makeFixedChild(50.0F, 20.0F);
+    const auto flexChild = makeFixedChild(30.0F, 20.0F);
+    attach(root, anchored);
+    attach(root, flexChild);
+
+    ASSERT_TRUE(layout::SetAnchor(anchored, AnchorLine::Left, AnchorTarget::Parent(), 10.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(anchored, AnchorLine::Top, AnchorTarget::Parent(), 10.0F).has_value());
+    calculate();
+
+    // Anchor 节点退出父 Flex 排列，普通兄弟仍从 Flex 起点开始。
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(anchored).value.x(), 10.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(anchored).value.y(), 10.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(flexChild).value.x(), 0.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(flexChild).value.y(), 0.0F);
+}
+
+TEST_F(AnchorsTest, AnchorNodeSubtreeStillLaidOut)
+{
+    const auto root = makeRoot();
+    const auto panel = factory::CreateVBoxLayout("anchors_panel");
+    attach(root, panel);
+    const auto inner = makeFixedChild(80.0F, 40.0F);
+    attach(panel, inner);
+
+    ASSERT_TRUE(layout::SetAnchorFill(panel, AnchorTarget::Parent(), 20.0F).has_value());
+    calculate();
+
+    const auto& panelPosition = registry().get<components::Position>(panel);
+    const auto& panelSize = registry().get<components::Size>(panel);
+    EXPECT_FLOAT_EQ(panelPosition.value.x(), 20.0F);
+    EXPECT_FLOAT_EQ(panelPosition.value.y(), 20.0F);
+    EXPECT_FLOAT_EQ(panelSize.size.x(), 360.0F);
+    EXPECT_FLOAT_EQ(panelSize.size.y(), 260.0F);
+
+    // Anchor 节点退出父 Flex 后，其内部子节点仍由 Yoga 计算。
+    const auto& innerPosition = registry().get<components::Position>(inner);
+    const auto& innerSize = registry().get<components::Size>(inner);
+    EXPECT_FLOAT_EQ(innerPosition.value.x(), 0.0F);
+    EXPECT_FLOAT_EQ(innerPosition.value.y(), 0.0F);
+    EXPECT_FLOAT_EQ(innerSize.size.x(), 80.0F);
+    EXPECT_FLOAT_EQ(innerSize.size.y(), 40.0F);
+}
+
+TEST_F(AnchorsTest, AnchorSolveDoesNotScheduleExtraLayoutPass)
+{
+    const auto root = makeRoot();
+    const auto child = makeFixedChild();
+    attach(root, child);
+
+    ASSERT_TRUE(layout::SetAnchorFill(child, AnchorTarget::Parent(), 10.0F).has_value());
+    calculate();
+
+    // 锚点几何在本帧已求解完毕，不应再留下下一帧的布局脏标记。
+    EXPECT_TRUE(registry().view<components::LayoutDirtyTag>().empty());
+}
+
+TEST_F(AnchorsTest, SiblingChainSolvesInDependencyOrder)
+{
+    const auto root = makeRoot();
+    const auto first = makeFixedChild(40.0F, 20.0F);
+    const auto second = makeFixedChild(30.0F, 20.0F);
+    const auto third = makeFixedChild(20.0F, 20.0F);
+
+    // 反序挂载，验证求解顺序由约束图而非插入顺序决定。
+    attach(root, third);
+    attach(root, second);
+    attach(root, first);
+
+    ASSERT_TRUE(layout::SetAnchor(first, AnchorLine::Left, AnchorTarget::Parent(), 0.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(first, AnchorLine::Top, AnchorTarget::Parent(), 0.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(second, AnchorLine::Left, AnchorTarget::Sibling(first), AnchorLine::Right, 0.0F)
+                    .has_value());
+    ASSERT_TRUE(layout::SetAnchor(third, AnchorLine::Left, AnchorTarget::Sibling(second), AnchorLine::Right, 0.0F)
+                    .has_value());
+    calculate();
+
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(first).value.x(), 0.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(second).value.x(), 40.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(third).value.x(), 70.0F);
+}
+
+TEST_F(AnchorsTest, TargetResizePropagatesToDependentSibling)
+{
+    const auto root = makeRoot();
+    const auto first = makeFixedChild(40.0F, 20.0F);
+    const auto second = makeFixedChild(30.0F, 20.0F);
+    attach(root, first);
+    attach(root, second);
+
+    ASSERT_TRUE(layout::SetAnchorFill(first).has_value());
+    ASSERT_TRUE(layout::SetAnchor(second, AnchorLine::Left, AnchorTarget::Sibling(first), AnchorLine::Right, 5.0F)
+                    .has_value());
+    calculate();
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(second).value.x(), 405.0F);
+
+    registry().get<components::Size>(root).size = Vec2{600.0F, 300.0F};
+    utils::MarkLayoutDirty(m_runtime, root);
+    calculate();
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(second).value.x(), 605.0F);
+}
+
+TEST_F(AnchorsTest, DependencyIndexTracksSiblingAndParentTargets)
+{
+    const auto root = makeRoot();
+    const auto first = makeFixedChild(40.0F, 20.0F);
+    const auto second = makeFixedChild(30.0F, 20.0F);
+    const auto third = makeFixedChild(20.0F, 20.0F);
+    attach(root, first);
+    attach(root, second);
+    attach(root, third);
+
+    ASSERT_TRUE(layout::SetAnchor(second, AnchorLine::Left, AnchorTarget::Sibling(first), AnchorLine::Right, 0.0F)
+                    .has_value());
+    ASSERT_TRUE(layout::SetAnchor(third, AnchorLine::Left, AnchorTarget::Parent(), 4.0F).has_value());
+
+    systems::AnchorDependencyIndex index;
+    index.Rebuild(registry());
+
+    const auto internalRoot = ui::detail::ToInternal(root);
+    const auto internalFirst = ui::detail::ToInternal(first);
+    const auto internalSecond = ui::detail::ToInternal(second);
+    const auto internalThird = ui::detail::ToInternal(third);
+
+    const auto* siblingDependents = index.DependentsOf(internalFirst);
+    ASSERT_NE(siblingDependents, nullptr);
+    EXPECT_NE(std::ranges::find(*siblingDependents, internalSecond), siblingDependents->end());
+
+    const auto* parentDependents = index.DependentsOf(internalRoot);
+    ASSERT_NE(parentDependents, nullptr);
+    EXPECT_NE(std::ranges::find(*parentDependents, internalThird), parentDependents->end());
+
+    const auto* rootAnchors = index.AnchorsOfRoot(internalRoot);
+    ASSERT_NE(rootAnchors, nullptr);
+    EXPECT_EQ(rootAnchors->size(), 2U);
+    EXPECT_EQ(index.DependentsOf(internalThird), nullptr);
+}
+
+TEST_F(AnchorsTest, AutoSizedAnchorUsesMeasuredImplicitSize)
+{
+    const auto root = makeRoot();
+    const auto panel = factory::CreateVBoxLayout("anchors_auto_panel");
+    attach(root, panel);
+    const auto inner = makeFixedChild(80.0F, 40.0F);
+    attach(panel, inner);
+
+    // panel 使用 AUTO 策略且未声明尺寸，应通过 Yoga 内容测量得到 80x40。
+    ASSERT_TRUE(layout::SetAnchorCenterIn(panel).has_value());
+    calculate();
+
+    const auto& size = registry().get<components::Size>(panel);
+    EXPECT_FLOAT_EQ(size.size.x(), 80.0F);
+    EXPECT_FLOAT_EQ(size.size.y(), 40.0F);
+    EXPECT_NEAR(registry().get<components::Position>(panel).value.x(), 160.0F, 0.01F);
+    EXPECT_NEAR(registry().get<components::Position>(panel).value.y(), 130.0F, 0.01F);
+
+    const auto& implicit = registry().get<components::ImplicitSize>(panel);
+    EXPECT_TRUE(implicit.hasWidth);
+    EXPECT_TRUE(implicit.hasHeight);
+    EXPECT_FLOAT_EQ(implicit.value.x(), 80.0F);
+    EXPECT_FLOAT_EQ(implicit.value.y(), 40.0F);
+}
+
+TEST_F(AnchorsTest, ImplicitSizeNotOverriddenByAnchorResultOnSecondLayout)
+{
+    const auto root = makeRoot();
+    const auto panel = factory::CreateVBoxLayout("anchors_stable_panel");
+    attach(root, panel);
+    const auto inner = makeFixedChild(80.0F, 40.0F);
+    attach(panel, inner);
+
+    ASSERT_TRUE(layout::SetAnchorFill(panel, AnchorTarget::Parent(), 20.0F).has_value());
+    calculate();
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(panel).size.x(), 360.0F);
+
+    // 再切回中心锚定时必须回到内容隐式尺寸，而不是上一轮的 Fill 结果。
+    ASSERT_TRUE(layout::SetAnchorCenterIn(panel).has_value());
+    calculate();
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(panel).size.x(), 80.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(panel).size.y(), 40.0F);
 }
 
 TEST_F(AnchorsTest, ClearLineAndAllDoNotRestoreSizeSnapshot)
@@ -437,6 +652,93 @@ TEST_F(AnchorsTest, ReparentInvalidatesSiblingBindingWithDiagnostic)
     EXPECT_FALSE(static_cast<bool>(anchors.value.get(AnchorLine::Left)));
     EXPECT_EQ(anchors.lastDiagnostic, AnchorDiagnostic::TargetLost);
     EXPECT_EQ(registry().get<components::Hierarchy>(second).parent, ui::detail::ToInternal(otherRoot));
+}
+
+// ============================================================================
+// 拓扑排序算法专项测试（验证迭代求解正确性）
+// ============================================================================
+
+TEST_F(AnchorsTest, TopologicalSortHandlesComplexDependencyGraph)
+{
+    // 验证复杂依赖图：root -> A -> B -> C -> D (链) + A -> E (分支)
+    const auto root = makeRoot();
+    const auto nodeA = makeFixedChild(40.0F, 20.0F);
+    const auto nodeB = makeFixedChild(30.0F, 20.0F);
+    const auto nodeC = makeFixedChild(25.0F, 20.0F);
+    const auto nodeD = makeFixedChild(20.0F, 20.0F);
+    const auto nodeE = makeFixedChild(35.0F, 20.0F);
+
+    attach(root, nodeD);  // 反序挂载，验证拓扑排序不依赖插入顺序
+    attach(root, nodeC);
+    attach(root, nodeE);
+    attach(root, nodeB);
+    attach(root, nodeA);
+
+    ASSERT_TRUE(layout::SetAnchor(nodeA, AnchorLine::Left, AnchorTarget::Parent(), 10.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(nodeB, AnchorLine::Left, AnchorTarget::Sibling(nodeA), AnchorLine::Right, 5.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(nodeC, AnchorLine::Left, AnchorTarget::Sibling(nodeB), AnchorLine::Right, 3.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(nodeD, AnchorLine::Left, AnchorTarget::Sibling(nodeC), AnchorLine::Right, 2.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(nodeE, AnchorLine::Left, AnchorTarget::Sibling(nodeA), AnchorLine::Right, 0.0F).has_value());
+
+    calculate();
+
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeA).value.x(), 10.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeB).value.x(), 55.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeC).value.x(), 88.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeD).value.x(), 115.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeE).value.x(), 50.0F);
+}
+
+TEST_F(AnchorsTest, TopologicalSortHandlesDiamondDependency)
+{
+    // 菱形依赖：A -> B/C -> D
+    const auto root = makeRoot();
+    const auto nodeA = makeFixedChild(40.0F, 20.0F);
+    const auto nodeB = makeFixedChild(30.0F, 20.0F);
+    const auto nodeC = makeFixedChild(30.0F, 20.0F);
+    const auto nodeD = makeFixedChild(20.0F, 20.0F);
+
+    attach(root, nodeD);
+    attach(root, nodeC);
+    attach(root, nodeB);
+    attach(root, nodeA);
+
+    ASSERT_TRUE(layout::SetAnchor(nodeA, AnchorLine::Top, AnchorTarget::Parent(), 0.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(nodeB, AnchorLine::Top, AnchorTarget::Sibling(nodeA), AnchorLine::Bottom, 5.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(nodeC, AnchorLine::Top, AnchorTarget::Sibling(nodeA), AnchorLine::Bottom, 10.0F).has_value());
+    ASSERT_TRUE(layout::SetAnchor(nodeD, AnchorLine::Top, AnchorTarget::Sibling(nodeB), AnchorLine::Bottom, 3.0F).has_value());
+
+    calculate();
+
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeA).value.y(), 0.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeB).value.y(), 25.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeC).value.y(), 30.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(nodeD).value.y(), 48.0F);
+}
+
+TEST_F(AnchorsTest, LargeDepthChainDoesNotOverflow)
+{
+    // 验证50层深度链不会栈溢出（拓扑排序是迭代非递归）
+    const auto root = makeRoot(2000.0F, 300.0F);
+    constexpr int CHAIN_LENGTH = 50;
+    std::vector<ui::entity> chain;
+
+    for (int i = 0; i < CHAIN_LENGTH; ++i)
+    {
+        chain.push_back(makeFixedChild(30.0F, 20.0F));
+        attach(root, chain.back());
+    }
+
+    ASSERT_TRUE(layout::SetAnchor(chain[0], AnchorLine::Left, AnchorTarget::Parent(), 0.0F).has_value());
+    for (int i = 1; i < CHAIN_LENGTH; ++i)
+    {
+        ASSERT_TRUE(layout::SetAnchor(chain[i], AnchorLine::Left, AnchorTarget::Sibling(chain[i - 1]), AnchorLine::Right, 2.0F).has_value());
+    }
+
+    EXPECT_NO_THROW(calculate());
+
+    const float expectedX = 0.0F + CHAIN_LENGTH * (30.0F + 2.0F) - 2.0F;
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(chain.back()).value.x(), expectedX);
 }
 
 }  // namespace
