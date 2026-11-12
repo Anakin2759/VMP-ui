@@ -70,8 +70,7 @@ int main(int argc, char* argv[]) noexcept
                 (void)ui::layout::SetAnchor(e, ui::AnchorLine::Bottom, ui::AnchorTarget::Parent(), 0.0F);
             }} |
             Padding(16.0F) | Spacing(12.0F) |
-            BackgroundColor({0.10F, 0.12F, 0.16F, 1.0F}) |
-            BorderColor({0.20F, 0.24F, 0.32F, 1.0F}) | BorderThickness(0.0F, 0.0F, 1.0F, 0.0F);
+            BackgroundColor({0.10F, 0.12F, 0.16F, 1.0F});
 
         const auto sidebarTitle = ui::factory::CreateLabel("Sidebar", "sidebarTitle");
         sidebarTitle | SizePolicy(ui::policies::Size::H_EXPANDING | ui::policies::Size::V_FIXED) | 
@@ -118,7 +117,7 @@ int main(int argc, char* argv[]) noexcept
             Size(0.0F, 60.0F) | FontSize(14.0F) | 
             TextColor({0.62F, 0.68F, 0.78F, 1.0F}) |
             ui::chains::Chain{[](ui::entity e) {
-                (void)ui::layout::SetTextWrap(e, ui::policies::TextWrap::WORD);
+                (void)ui::text::SetTextWordWrap(e, ui::policies::TextWrap::WORD);
             }};
 
         const auto edit = ui::factory::CreateLineEdit("", "Type here...", "edit");
