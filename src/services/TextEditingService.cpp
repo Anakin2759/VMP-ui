@@ -114,16 +114,60 @@ struct TextEditContentOps
             TextEditSelectionOps::eraseSelection(edit);
         }
 
-        if (edit.buffer.size() + input.size() > edit.maxLength)
+        if (edit.insertMode)
         {
-            size_t available = edit.maxLength - edit.buffer.size();
-            if (available == 0)
-                return false;
-            input = input.substr(0, available);
+            // 插入模式：在光标位置插入文本
+            if (edit.buffer.size() + input.size() > edit.maxLength)
+            {
+                size_t available = edit.maxLength - edit.buffer.size();
+                if (available == 0)
+                    return false;
+                input = input.substr(0, available);
+            }
+
+            edit.buffer.insert(edit.cursorPosition, input);
+            edit.cursorPosition += input.size();
+        }
+        else
+        {
+            // 覆盖模式：替换光标后的字符
+            const size_t remaining = edit.buffer.size() - edit.cursorPosition;
+            const size_t inputSize = input.size();
+
+            if (inputSize <= remaining)
+            {
+                // 输入文本完全覆盖现有字符
+                edit.buffer.replace(edit.cursorPosition, inputSize, input);
+                edit.cursorPosition += inputSize;
+            }
+            else
+            {
+                // 输入文本部分覆盖 + 部分追加
+                edit.buffer.replace(edit.cursorPosition, remaining, input.substr(0, remaining));
+                const size_t appendSize = inputSize - remaining;
+                const size_t newSize = edit.buffer.size() + appendSize;
+                
+                if (newSize <= edit.maxLength)
+                {
+                    edit.buffer.append(input.substr(remaining));
+                    edit.cursorPosition += inputSize;
+                }
+                else
+                {
+                    const size_t available = edit.maxLength - edit.buffer.size();
+                    if (available > 0)
+                    {
+                        edit.buffer.append(input.substr(remaining, available));
+                        edit.cursorPosition += remaining + available;
+                    }
+                    else
+                    {
+                        edit.cursorPosition += remaining;
+                    }
+                }
+            }
         }
 
-        edit.buffer.insert(edit.cursorPosition, input);
-        edit.cursorPosition += input.size();
         applyContentChange(reg, entity, edit, textComp);
         return true;
     }
@@ -556,6 +600,12 @@ void TextEditingService::handleKeyDown(Registry& reg, SDL_Keycode key, SDL_Keymo
             continue;
         if (TextEditContentOps::handleDeletionKey(reg, entity, edit, textComp, key))
             continue;
+        if (key == SDLK_INSERT)
+        {
+            // INSERT 键切换插入/覆盖模式
+            edit.insertMode = !edit.insertMode;
+            continue;
+        }
         if (TextEditNavigationOps::handleHorizontal(reg, entity, edit, key, shift))
             continue;
         if (TextEditNavigationOps::handleBoundary(reg, entity, edit, key, shift))
