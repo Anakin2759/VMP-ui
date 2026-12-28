@@ -31,6 +31,8 @@
 
 #include <yoga/Yoga.h>
 
+#include "AnchorDependencyIndex.hpp"
+#include "AnchorSolver.hpp"
 #include "interface/ISystem.hpp"
 #include "core/UiRuntime.hpp"
 #include "utils/Dispatcher.hpp"
@@ -77,7 +79,13 @@ class LayoutSystem : public ui::interface::EnableRegister<LayoutSystem>
     void syncChildren(entt::entity entity, YGNodeRef node);
     void configureYogaNode(entt::entity entity, YGNodeRef node);
     void applyYogaLayout(entt::entity entity, YGNodeRef node);
+    /// @brief 对未声明尺寸的锚点轴做 Yoga 内容测量，把结果写入 components::ImplicitSize。
+    ///        必须在 applyAnchorLayout 之前执行，避免使用上一帧 computed size 作为隐式尺寸。
+    void measureAnchorImplicitSizes(entt::entity root);
     void applyAnchorLayout(entt::entity root);
+    /// @brief 以 Anchor 求解后的尺寸为可用空间，计算 Anchor 节点内部子树布局。
+    ///        Anchor 节点已退出父 Flex 排列，因此 Yoga root 计算不会覆盖它。
+    void applyAnchorSubtreeLayout(entt::entity root);
     void applyWindowCentering(entt::entity root, float screenWidth, float screenHeight);
 
     /// @brief 实体销毁时自动释放对应 YGNode（由 on_destroy<Hierarchy> 信号触发）
@@ -90,6 +98,8 @@ class LayoutSystem : public ui::interface::EnableRegister<LayoutSystem>
     YGConfigRef m_yogaConfig = nullptr;
     std::unique_ptr<std::unordered_map<entt::entity, YGNodeRef>> m_entityToNode;
     Registry* m_reg = nullptr;
+    AnchorSolver m_anchorSolver;
+    AnchorDependencyIndex m_anchorDependencies;
     Dispatcher* m_disp = nullptr;
 
     /// @brief on_destroy 信号连接句柄（用于 unregisterHandlersImpl 时断开）

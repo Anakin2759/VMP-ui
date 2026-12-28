@@ -67,3 +67,37 @@
 - `AnchorDependencyIndex` 反向索引 + 依赖闭包脏传播（同帧合并一次）。
 - implicit size 反馈闭环（内容测量 → implicit size → 有限轮重算）。
 - RTL 与 transform/scale 坐标空间契约、文本 baseline provider。
+
+### 2026-11-04 增量
+
+- 锚点求解已从 `LayoutSystem::applyAnchorLayout()` 拆出为独立 `src/systems/AnchorSolver.hpp/.cpp`；`LayoutSystem` 只负责调用求解器并把几何变化标记为渲染脏。
+- AnchorSolver 内部按轴使用 `AxisSolveContext`：递归解析 sibling/parent 依赖、校验 binding 有效性、计算 declared/implicit 有效尺寸并回写几何。
+- Anchor 节点不再作为父 Flex 子项参与 Yoga 排列；普通兄弟不会被 Anchor 节点挤占 Flex 槽位。
+- Anchor 节点仍保留自己的 Yoga 节点，并在 `LayoutSystem::applyAnchorSubtreeLayout()` 中以其求解后尺寸为可用空间单独计算内部子树，嵌套 Anchor 由各自迭代处理。
+- 单边/中心约束恢复使用 `declaredSize` 或 `ImplicitSize`，不再把上一轮 solver 写回的 computed size 当成新声明尺寸；从 `AnchorFill` 切换到 `AnchorCenterIn` 会恢复声明尺寸。
+- 求解器内部几何变化只标记渲染脏，不再追加布局脏标记，避免同一锚点变化触发多余的整帧重排。
+- 新增单测：`AnchorChildDoesNotOccupyParentFlexSlot`、`AnchorNodeSubtreeStillLaidOut`、`AnchorSolveDoesNotScheduleExtraLayoutPass`、`CenterAfterFillUsesDeclaredSize`、`SiblingChainSolvesInDependencyOrder`、`TargetResizePropagatesToDependentSibling`。
+
+验证：`AnchorsTest.*` 26 项、`ui_ecs_tests` 169 项、`ui_unit_tests` 122 项全部通过；`ui_sample_demo` 构建通过；架构边界与公共头自包含门禁通过。
+
+### 2026-11-04 增量（依赖索引）
+
+- 新增 `src/systems/AnchorDependencyIndex.hpp/.cpp`：
+  - `target → dependents` 反向索引，覆盖 sibling 与 parent 两类目标；
+  - `root → anchor entities` 正向索引。
+- `LayoutSystem::update()` 每帧重建依赖索引；`invalidateAnchorTargets()` 由「扫描全部锚点」改为「仅访问指向销毁目标的 dependents」，目标销毁处理从 O(全部锚点) 降为 O(依赖该目标的锚点)。
+- `applyAnchorLayout()` 与 `applyAnchorSubtreeLayout()` 对没有锚点的 root 直接跳过，子树遍历范围也由全局锚点 view 缩小到本 root 的锚点列表。
+- 新增单测 `DependencyIndexTracksSiblingAndParentTargets`。
+
+验证：`AnchorsTest.*` 27 项、`ui_ecs_tests` 170 项、`ui_unit_tests` 122 项全部通过。
+
+### 2026-11-04 增量（implicit size 闭环）
+
+- 新增 `LayoutSystem::measureAnchorImplicitSizes()`，在 `applyYogaLayout` 之后、`applyAnchorLayout` 之前执行：
+  - 仅对「缺少声明尺寸且轴策略为内容驱动（AUTO/MINIMUM/MAXIMUM）」的锚点轴测量；
+  - 已声明轴用 `declaredSize` 作为可用空间，未声明轴传 `YGUndefined` 让 Yoga 按内容测量；
+  - 结果写入 `components::ImplicitSize`，不写回 `components::Size`。
+- 修复 `ConfigureExplicitWidth/Height` 的 computed size 泄漏：对锚点节点，未声明尺寸的轴不再把上一轮 solver 计算结果写回 Yoga 样式，统一保持 `auto`，否则测量会永远得到上一帧的锚点尺寸。
+- 新增单测：`AutoSizedAnchorUsesMeasuredImplicitSize`、`ImplicitSizeNotOverriddenByAnchorResultOnSecondLayout`。
+
+验证：`AnchorsTest.*` 29 项、`ui_ecs_tests` 172 项、`ui_unit_tests` 122 项全部通过；`ui_sample_demo` 构建通过；两项门禁通过。

@@ -125,6 +125,17 @@ TEST_F(LoggerTest, RedirectedStderrDoesNotReceiveColorControlCodes)
     EXPECT_NE(output.find("plain stderr"), std::string::npos);
 }
 
+TEST_F(LoggerTest, RedirectedStderrPreservesUtf8)
+{
+    ::testing::internal::CaptureStderr();
+    Logger stderrLogger;
+    constexpr std::string_view MESSAGE = "中文日志：正在注册 \xF0\x9F\x98\x80";
+    stderrLogger.warn("{}", MESSAGE);
+    const auto output = ::testing::internal::GetCapturedStderr();
+    EXPECT_NE(output.find(MESSAGE), std::string::npos);
+    EXPECT_EQ(output.find("\x1b["), std::string::npos);
+}
+
 TEST_F(LoggerTest, ConcurrentCallbacksCaptureEveryRecord)
 {
     constexpr int THREAD_COUNT = 4;

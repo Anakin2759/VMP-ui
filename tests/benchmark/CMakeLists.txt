@@ -1,6 +1,29 @@
 # GPU 窗口生命周期压力基准（Google Benchmark）
 # 与单元测试分离，避免 100 次真实窗口创建/销毁阻塞 ui_unit_tests。
 
+add_executable(ui_cpu_paths_benchmark
+    cpu_paths_benchmark.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/AnchorSolver.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/AnchorDependencyIndex.cpp
+)
+target_compile_features(ui_cpu_paths_benchmark PRIVATE cxx_std_23)
+target_include_directories(ui_cpu_paths_benchmark PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(ui_cpu_paths_benchmark PRIVATE EnTT::EnTT Eigen3::Eigen SDL3::Headers benchmark::benchmark_main)
+
+if(ENABLE_BUILD_TESTS)
+    add_executable(ui_cpu_paths_contract_tests
+        ../unittest/test_AnchorPerformanceContracts.cpp
+        ../unittest/test_BatchManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/systems/AnchorSolver.cpp
+        ${CMAKE_SOURCE_DIR}/src/systems/AnchorDependencyIndex.cpp
+    )
+    target_compile_features(ui_cpu_paths_contract_tests PRIVATE cxx_std_23)
+    target_include_directories(ui_cpu_paths_contract_tests PRIVATE
+        ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
+    target_link_libraries(ui_cpu_paths_contract_tests PRIVATE
+        EnTT::EnTT Eigen3::Eigen SDL3::Headers GTest::gtest_main)
+endif()
+
 # P0-2：add_executable 源文件存在性前置校验（与 tests/unittest 相同策略），
 # 避免悬空引用在 configure 阶段才暴露（历史：test_ThreadPool.cpp）。
 function(ui_validate_sources_exist target_name)

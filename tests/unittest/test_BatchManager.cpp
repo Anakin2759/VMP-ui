@@ -45,6 +45,37 @@ Eigen::Vector4f White()
 
 }  // namespace
 
+TEST(BatchManagerTest, QuadRangeInsertionPreservesIndicesAcrossGrowthAndFrames)
+{
+    ui::managers::BatchManager manager;
+    for (const int quadCount : {1, 4096, 16})
+    {
+        manager.clear();
+        manager.beginBatch(nullptr, std::nullopt, MakePushConstants());
+        for (int quad = 0; quad < quadCount; ++quad)
+        {
+            manager.addRect({static_cast<float>(quad), 20.0F}, {10.0F, 10.0F}, White());
+        }
+        manager.optimize();
+        ASSERT_EQ(manager.getBatchCount(), 1U);
+        const auto& batch = manager.getBatches().front();
+        ASSERT_EQ(batch.vertices.size(), static_cast<std::size_t>(quadCount) * 4);
+        ASSERT_EQ(batch.indices.size(), static_cast<std::size_t>(quadCount) * 6);
+        for (int quad = 0; quad < quadCount; ++quad)
+        {
+            const auto vertex = static_cast<std::size_t>(quad) * 4;
+            const auto index = static_cast<std::size_t>(quad) * 6;
+            EXPECT_FLOAT_EQ(batch.vertices[vertex].position[0], static_cast<float>(quad));
+            EXPECT_FLOAT_EQ(batch.vertices[vertex + 2].position[0], static_cast<float>(quad) + 10.0F);
+            const std::array<unsigned, 6> offsets{0, 1, 2, 0, 2, 3};
+            for (std::size_t i = 0; i < offsets.size(); ++i)
+            {
+                EXPECT_EQ(batch.indices[index + i], vertex + offsets[i]);
+            }
+        }
+    }
+}
+
 TEST(BatchManagerTest, AddRectProducesSingleBatchAfterOptimize)
 {
     ui::managers::BatchManager batchManager;

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <memory>
 #include <limits>
+#include <vector>
 
 #include "common/Events.hpp"
 #include "common/GlobalContext.hpp"
@@ -14,6 +15,7 @@
 #include "src/core/SystemManager.hpp"
 #include "src/helper/Helper.hpp"
 #include "systems/AnchorDependencyIndex.hpp"
+#include "systems/AnchorSolver.hpp"
 #include "ui/api/Hierarchy.hpp"
 #include "ui/api/Factory.hpp"
 #include "ui/api/Layout.hpp"
@@ -96,6 +98,137 @@ TEST_F(AnchorsTest, FillUsesAllParentEdges)
     EXPECT_FLOAT_EQ(position.value.y(), 0.0F);
     EXPECT_FLOAT_EQ(size.size.x(), 400.0F);
     EXPECT_FLOAT_EQ(size.size.y(), 300.0F);
+}
+
+TEST_F(AnchorsTest, ParentWithoutAnchorsRemainsReadOnly)
+{
+    constexpr float ROOT_X = 17.0F;
+    constexpr float ROOT_Y = 23.0F;
+    const auto root = makeRoot();
+    const auto child = makeFixedChild();
+    attach(root, child);
+    registry().get<components::Position>(root).value = Vec2{ROOT_X, ROOT_Y};
+    ASSERT_FALSE(registry().all_of<components::Anchors>(root));
+    ASSERT_TRUE(layout::SetAnchorFill(child).has_value());
+
+    systems::AnchorSolver solver(registry());
+    const auto changed = solver.solve(ui::detail::ToInternal(root));
+
+    EXPECT_EQ(changed, (std::vector{ui::detail::ToInternal(child)}));
+    EXPECT_FALSE(registry().all_of<components::Anchors>(root));
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(root).value.x(), ROOT_X);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(root).value.y(), ROOT_Y);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(root).size.x(), 400.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(root).size.y(), 300.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(child).value.x(), 0.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(child).value.y(), 0.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.x(), 400.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.y(), 300.0F);
+}
+
+TEST_F(AnchorsTest, SiblingWithoutAnchorsRemainsReadOnly)
+{
+    constexpr float TARGET_X = 25.0F;
+    constexpr float TARGET_Y = 15.0F;
+    const auto root = makeRoot();
+    const auto target = makeFixedChild();
+    const auto child = makeFixedChild();
+    attach(root, target);
+    attach(root, child);
+    registry().get<components::Position>(target).value = Vec2{TARGET_X, TARGET_Y};
+    ASSERT_FALSE(registry().all_of<components::Anchors>(target));
+    ASSERT_TRUE(layout::SetAnchorFill(child, AnchorTarget::Sibling(target)).has_value());
+
+    systems::AnchorSolver solver(registry());
+    const auto changed = solver.solve(ui::detail::ToInternal(root));
+
+    EXPECT_EQ(changed, (std::vector{ui::detail::ToInternal(child)}));
+    EXPECT_FALSE(registry().all_of<components::Anchors>(target));
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(target).value.x(), TARGET_X);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(target).value.y(), TARGET_Y);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(target).size.x(), 80.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(target).size.y(), 40.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(child).value.x(), TARGET_X);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(child).value.y(), TARGET_Y);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.x(), 80.0F);
+    EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.y(), 40.0F);
+}
+
+TEST_F(AnchorsTest, DuplicateSiblingDependenciesSolveInOnePass)
+{
+    // 依赖链逆实体顺序建立，同一目标在每个轴均被引用两次。
+    const auto root = makeRoot();
+    const auto last = makeFixedChild();
+    const auto middle = makeFixedChild();
+    const auto first = makeFixedChild();
+    attach(root, last);
+    attach(root, middle);
+    attach(root, first);
+    ASSERT_TRUE(layout::SetAnchorFill(first).has_value());
+    ASSERT_TRUE(layout::SetAnchorFill(middle, AnchorTarget::Sibling(first)).has_value());
+    ASSERT_TRUE(layout::SetAnchorFill(last, AnchorTarget::Sibling(middle)).has_value());
+
+    systems::AnchorSolver solver(registry());
+    const auto changed = solver.solve(ui::detail::ToInternal(root));
+
+    EXPECT_EQ(changed.size(), 3U);
+    for (const auto child : {first, middle, last})
+    {
+        EXPECT_FLOAT_EQ(registry().get<components::Position>(child).value.x(), 0.0F);
+        EXPECT_FLOAT_EQ(registry().get<components::Position>(child).value.y(), 0.0F);
+        EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.x(), 400.0F);
+        EXPECT_FLOAT_EQ(registry().get<components::Size>(child).size.y(), 300.0F);
+    }
+    EXPECT_TRUE(solver.solve(ui::detail::ToInternal(root)).empty());
+}
+
+TEST_F(AnchorsTest, SampleSidebarContentFirstFrameAndResize)
+{
+    constexpr float INITIAL_WIDTH = 640.0F;
+    constexpr float INITIAL_HEIGHT = 480.0F;
+    constexpr float RESIZED_WIDTH = 960.0F;
+    constexpr float RESIZED_HEIGHT = 720.0F;
+    constexpr float SIDEBAR_WIDTH = 200.0F;
+    const auto root = makeRoot(INITIAL_WIDTH, INITIAL_HEIGHT);
+    const auto sidebar = factory::CreateVBoxLayout("sidebar");
+    const auto content = factory::CreateVBoxLayout("content");
+    attach(root, sidebar);
+    attach(root, content);
+    auto& sidebarSize = registry().get<components::Size>(sidebar);
+    sidebarSize.size = Vec2{SIDEBAR_WIDTH, 0.0F};
+    sidebarSize.declaredSize = sidebarSize.size;
+    sidebarSize.hasDeclaredWidth = true;
+    sidebarSize.hasDeclaredHeight = true;
+
+    AnchorSet sidebarAnchors;
+    sidebarAnchors.set(AnchorLine::Left, AnchorTarget::Parent(), 0.0F);
+    sidebarAnchors.set(AnchorLine::Top, AnchorTarget::Parent(), 0.0F);
+    sidebarAnchors.set(AnchorLine::Bottom, AnchorTarget::Parent(), 0.0F);
+    ASSERT_TRUE(layout::SetAnchors(sidebar, sidebarAnchors).has_value());
+    AnchorSet contentAnchors;
+    contentAnchors.set(AnchorLine::Left, AnchorTarget::Sibling(sidebar), AnchorLine::Right, 0.0F);
+    contentAnchors.set(AnchorLine::Right, AnchorTarget::Parent(), 0.0F);
+    contentAnchors.set(AnchorLine::Top, AnchorTarget::Parent(), 0.0F);
+    contentAnchors.set(AnchorLine::Bottom, AnchorTarget::Parent(), 0.0F);
+    ASSERT_TRUE(layout::SetAnchors(content, contentAnchors).has_value());
+    ASSERT_FALSE(registry().all_of<components::Anchors>(root));
+
+    const auto expectGeometry = [&](ui::entity entity, float x, float width, float height)
+    {
+        EXPECT_FLOAT_EQ(registry().get<components::Position>(entity).value.x(), x);
+        EXPECT_FLOAT_EQ(registry().get<components::Position>(entity).value.y(), 0.0F);
+        EXPECT_FLOAT_EQ(registry().get<components::Size>(entity).size.x(), width);
+        EXPECT_FLOAT_EQ(registry().get<components::Size>(entity).size.y(), height);
+    };
+    calculate();
+    expectGeometry(sidebar, 0.0F, SIDEBAR_WIDTH, INITIAL_HEIGHT);
+    expectGeometry(content, SIDEBAR_WIDTH, INITIAL_WIDTH - SIDEBAR_WIDTH, INITIAL_HEIGHT);
+
+    registry().get<components::Size>(root).size = Vec2{RESIZED_WIDTH, RESIZED_HEIGHT};
+    utils::MarkLayoutDirty(m_runtime, root);
+    calculate();
+    expectGeometry(sidebar, 0.0F, SIDEBAR_WIDTH, RESIZED_HEIGHT);
+    expectGeometry(content, SIDEBAR_WIDTH, RESIZED_WIDTH - SIDEBAR_WIDTH, RESIZED_HEIGHT);
 }
 
 TEST_F(AnchorsTest, CenterUsesMeasuredSizeAndOffsets)
@@ -721,24 +854,30 @@ TEST_F(AnchorsTest, LargeDepthChainDoesNotOverflow)
     // 验证50层深度链不会栈溢出（拓扑排序是迭代非递归）
     const auto root = makeRoot(2000.0F, 300.0F);
     constexpr int CHAIN_LENGTH = 50;
+    constexpr float CHILD_WIDTH = 30.0F;
+    constexpr float CHILD_HEIGHT = 20.0F;
+    constexpr float GAP = 2.0F;
     std::vector<ui::entity> chain;
 
     for (int i = 0; i < CHAIN_LENGTH; ++i)
     {
-        chain.push_back(makeFixedChild(30.0F, 20.0F));
+        chain.push_back(makeFixedChild(CHILD_WIDTH, CHILD_HEIGHT));
         attach(root, chain.back());
     }
 
     ASSERT_TRUE(layout::SetAnchor(chain[0], AnchorLine::Left, AnchorTarget::Parent(), 0.0F).has_value());
     for (int i = 1; i < CHAIN_LENGTH; ++i)
     {
-        ASSERT_TRUE(layout::SetAnchor(chain[i], AnchorLine::Left, AnchorTarget::Sibling(chain[i - 1]), AnchorLine::Right, 2.0F).has_value());
+        ASSERT_TRUE(layout::SetAnchor(chain[i], AnchorLine::Left, AnchorTarget::Sibling(chain[i - 1]),
+                          AnchorLine::Right, GAP)
+                .has_value());
     }
 
     EXPECT_NO_THROW(calculate());
 
-    const float expectedX = 0.0F + CHAIN_LENGTH * (30.0F + 2.0F) - 2.0F;
-    EXPECT_FLOAT_EQ(registry().get<components::Position>(chain.back()).value.x(), expectedX);
+    // 首节点 x = 0；末节点之前只有 CHAIN_LENGTH - 1 个宽度和间距。
+    constexpr float EXPECTED_X = static_cast<float>(CHAIN_LENGTH - 1) * (CHILD_WIDTH + GAP);
+    EXPECT_FLOAT_EQ(registry().get<components::Position>(chain.back()).value.x(), EXPECTED_X);
 }
 
 }  // namespace

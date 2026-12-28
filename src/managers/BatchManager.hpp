@@ -281,20 +281,14 @@ class BatchManager
             vtx.mode_params[3] = 0.0F;
         }
 
-        for (const auto& val : vertices)
-        {
-            m_currentBatch->vertices.push_back(val);
-        }
+        m_currentBatch->vertices.insert(m_currentBatch->vertices.end(), vertices.begin(), vertices.end());
 
         // 添加6个索引（2个三角形）
         std::array<uint16_t, 6> indices = {
             baseIndex, static_cast<uint16_t>(baseIndex + 1), static_cast<uint16_t>(baseIndex + 2),
             baseIndex, static_cast<uint16_t>(baseIndex + 2), static_cast<uint16_t>(baseIndex + 3)};
 
-        for (const auto& idx : indices)
-        {
-            m_currentBatch->indices.push_back(idx);
-        }
+        m_currentBatch->indices.insert(m_currentBatch->indices.end(), indices.begin(), indices.end());
     }
 
     /**

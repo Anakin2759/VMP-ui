@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <limits>
 #include <mutex>
+#include <string>
 
 #if defined(_WIN32)
 #include <Windows.h>
@@ -43,34 +44,71 @@ const char* LevelName(LogLevel level) noexcept
     return "unknown";
 }
 
+#if defined(_WIN32)
+// 以 CRT stderr 为准，兼容 freopen/_dup2；不改变宿主的全局控制台代码页。
+HANDLE StderrConsoleHandle() noexcept
+{
+    const auto descriptor = _fileno(stderr);
+    if (descriptor < 0)
+    {
+        return nullptr;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr) CRT 原生句柄接口返回 intptr_t。
+    auto* const handle = reinterpret_cast<HANDLE>(_get_osfhandle(descriptor));
+    DWORD mode = 0;
+    return handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) != 0 ? handle : nullptr;
+}
+#endif
+
+void WriteStderrText(std::string_view text)
+{
+    if (text.empty())
+    {
+        return;
+    }
+#if defined(_WIN32)
+    if (auto* const handle = StderrConsoleHandle(); handle != nullptr &&
+        text.size() <= static_cast<std::size_t>((std::numeric_limits<int>::max)()))
+    {
+        const auto size = static_cast<int>(text.size());
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage) size 显式传入 UTF-8 字节数。
+        const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), size, nullptr, 0);
+        if (count > 0)
+        {
+            std::wstring wide(static_cast<std::size_t>(count), L'\0');
+            // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage) 输入、输出长度均显式传入。
+            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), size, wide.data(), count) == count)
+            {
+                std::size_t offset = 0;
+                while (offset < wide.size())
+                {
+                    const auto remaining = wide.size() - offset;
+                    const DWORD chunk = static_cast<DWORD>(remaining > 16384U ? 16384U : remaining);
+                    DWORD written = 0;
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) offset 始终小于 wide.size()。
+                    if (WriteConsoleW(handle, wide.data() + offset, chunk, &written, nullptr) == 0 || written == 0)
+                    {
+                        return;
+                    }
+                    offset += written;
+                }
+                return;
+            }
+        }
+    }
+#endif
+    // 文件和管道没有可查询的文本编码，统一输出 UTF-8 原始字节。
+    std::fwrite(text.data(), 1, text.size(), stderr);
+}
+
 [[nodiscard]] bool SupportsColorTerminal() noexcept
 {
 #if defined(_WIN32)
-    static std::once_flag enableVirtualTerminalOnce;
-    static bool supported = false;
-    std::call_once(enableVirtualTerminalOnce,
-                   []
-                   {
-                       auto* const handle = GetStdHandle(STD_ERROR_HANDLE);
-                       if (handle == INVALID_HANDLE_VALUE || handle == nullptr)
-                       {
-                           return;
-                       }
-
-                       DWORD mode = 0;
-                       if (!GetConsoleMode(handle, &mode))
-                       {
-                           return;
-                       }
-
-                       if ((mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0U &&
-                           !SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
-                       {
-                           return;
-                       }
-                       supported = true;
-                   });
-    return supported;
+        auto* const handle = StderrConsoleHandle();
+    DWORD mode = 0;
+        return handle != nullptr && GetConsoleMode(handle, &mode) != 0 &&
+           ((mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0U ||
+            SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0);
 #else
     const char* term = std::getenv("TERM");
     return ::isatty(fileno(stderr)) != 0 && term != nullptr && std::string_view(term) != "dumb";
@@ -167,13 +205,7 @@ void Logger::writeStderr(LogLevel level, std::string_view message, std::source_l
     try
     {
         const std::scoped_lock lock(StderrMutex());
-        const auto write = [](std::string_view text)
-        {
-            if (!text.empty())
-            {
-                std::fwrite(text.data(), 1, text.size(), stderr);
-            }
-        };
+        const auto write = WriteStderrText;
         const bool useColor = SupportsColorTerminal();
         if (useColor)
         {

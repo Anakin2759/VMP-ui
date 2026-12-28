@@ -1,0 +1,62 @@
+{
+  "tests": 4,
+  "failures": 0,
+  "disabled": 0,
+  "errors": 0,
+  "timestamp": "2026-11-13T11:02:31Z",
+  "time": "0.001s",
+  "name": "AllTests",
+  "testsuites": [
+    {
+      "name": "BatchManagerTest",
+      "tests": 4,
+      "failures": 0,
+      "disabled": 0,
+      "errors": 0,
+      "timestamp": "2026-11-13T11:02:31Z",
+      "time": "0.001s",
+      "testsuite": [
+        {
+          "name": "AddRectProducesSingleBatchAfterOptimize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_BatchManager.cpp",
+          "line": 48,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:02:31Z",
+          "time": "0s",
+          "classname": "BatchManagerTest"
+        },
+        {
+          "name": "DifferentScissorProducesDifferentBatches",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_BatchManager.cpp",
+          "line": 67,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:02:31Z",
+          "time": "0s",
+          "classname": "BatchManagerTest"
+        },
+        {
+          "name": "DifferentOpacityMergesIntoBatchWithPerVertexParams",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_BatchManager.cpp",
+          "line": 91,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:02:31Z",
+          "time": "0s",
+          "classname": "BatchManagerTest"
+        },
+        {
+          "name": "ClearResetsAllBatchesAndSupportsReuse",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_BatchManager.cpp",
+          "line": 115,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:02:31Z",
+          "time": "0s",
+          "classname": "BatchManagerTest"
+        }
+      ]
+    }
+  ]
+}

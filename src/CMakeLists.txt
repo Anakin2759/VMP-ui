@@ -164,6 +164,8 @@ set(UI_OBJECT_CORE_SOURCES
 )
 
 set(UI_OBJECT_SYSTEMS_SOURCES
+    systems/AnchorDependencyIndex.cpp
+    systems/AnchorSolver.cpp
     systems/LayoutSystem.cpp
     systems/HitTestSystem.cpp
     systems/StateSystem.cpp

@@ -6,7 +6,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <ranges>
 #include <unordered_set>
 #include <utility>
@@ -327,7 +326,7 @@ void ConfigureFlexBehaviorFromSize(const components::Size& sizeComp, YGNodeRef n
     ConfigureCrossAxisStretch(sizeComp, node, isRow);
 }
 
-void ConfigureExplicitWidth(const components::Size& sizeComp, YGNodeRef node)
+void ConfigureExplicitWidth(const components::Size& sizeComp, YGNodeRef node, bool declaredOnly)
 {
     const float declaredWidth = sizeComp.hasDeclaredWidth ? sizeComp.declaredSize.x() : sizeComp.size.x();
     const bool widthFixed = GetSizeAxisPolicy(sizeComp.sizePolicy, true) ==
@@ -337,7 +336,7 @@ void ConfigureExplicitWidth(const components::Size& sizeComp, YGNodeRef node)
                               static_cast<std::uint16_t>(policies::Size::H_PERCENTAGE);
 
     const YGValue currentWidth = YGNodeStyleGetWidth(node);
-    if (widthFixed && (sizeComp.hasDeclaredWidth || declaredWidth > 0.0F))
+    if (widthFixed && (sizeComp.hasDeclaredWidth || (!declaredOnly && declaredWidth > 0.0F)))
     {
         if (currentWidth.unit != YGUnitPoint || currentWidth.value != declaredWidth)
         {
@@ -362,7 +361,7 @@ void ConfigureExplicitWidth(const components::Size& sizeComp, YGNodeRef node)
     }
 }
 
-void ConfigureExplicitHeight(const components::Size& sizeComp, YGNodeRef node)
+void ConfigureExplicitHeight(const components::Size& sizeComp, YGNodeRef node, bool declaredOnly)
 {
     const float declaredHeight = sizeComp.hasDeclaredHeight ? sizeComp.declaredSize.y() : sizeComp.size.y();
     const bool heightFixed = GetSizeAxisPolicy(sizeComp.sizePolicy, false) ==
@@ -396,7 +395,7 @@ void ConfigureExplicitHeight(const components::Size& sizeComp, YGNodeRef node)
         return;
     }
 
-    if (sizeComp.hasDeclaredHeight || declaredHeight > 0.0F)
+    if (sizeComp.hasDeclaredHeight || (!declaredOnly && declaredHeight > 0.0F))
     {
         if (currentHeight.unit != YGUnitPoint || currentHeight.value != declaredHeight)
         {
@@ -411,10 +410,10 @@ void ConfigureExplicitHeight(const components::Size& sizeComp, YGNodeRef node)
     }
 }
 
-void ConfigureExplicitSize(const components::Size& sizeComp, YGNodeRef node)
+void ConfigureExplicitSize(const components::Size& sizeComp, YGNodeRef node, bool declaredOnly)
 {
-    ConfigureExplicitWidth(sizeComp, node);
-    ConfigureExplicitHeight(sizeComp, node);
+    ConfigureExplicitWidth(sizeComp, node, declaredOnly);
+    ConfigureExplicitHeight(sizeComp, node, declaredOnly);
 }
 
 void ConfigureMinMaxSize(const components::Size& sizeComp, YGNodeRef node)
@@ -467,7 +466,10 @@ void ConfigureSizeNode(Registry& reg, entt::entity entity, YGNodeRef node)
 
     const bool isRow = (parentDirection == policies::LayoutDirection::HORIZONTAL);
     ConfigureFlexBehaviorFromSize(*sizeComp, node, isRow, parentIsScrollArea);
-    ConfigureExplicitSize(*sizeComp, node);
+    // Anchor 节点的尺寸由求解器拥有；未声明的轴必须保持 auto，否则上一轮 computed size
+    // 会被写回 Yoga 样式，导致内容隐式尺寸测量永远得到上一帧的锚点结果。
+    const bool declaredOnly = reg.any_of<components::Anchors>(entity);
+    ConfigureExplicitSize(*sizeComp, node, declaredOnly);
     ConfigureMinMaxSize(*sizeComp, node);
 }
 
@@ -482,7 +484,7 @@ void ConfigureAbsolutePosition(Registry& reg, entt::entity entity, YGNodeRef nod
     const auto* margin = reg.try_get<components::Margin>(entity);
     YGNodeStyleSetMargin(node, YGEdgeLeft, margin != nullptr ? margin->values.w() : 0.0F);
     YGNodeStyleSetMargin(node, YGEdgeTop, margin != nullptr ? margin->values.x() : 0.0F);
-    if (const auto* anchors = reg.try_get<components::Anchors>(entity))
+    if (reg.any_of<components::Anchors>(entity))
     {
         YGNodeStyleSetPositionType(node, YGPositionTypeAbsolute);
         return;
@@ -869,6 +871,7 @@ LayoutSystem::LayoutSystem(UiRuntime& runtime)
     : m_yogaConfig(YGConfigNew()),
       m_entityToNode(std::make_unique<std::unordered_map<entt::entity, YGNodeRef>>()),
       m_reg(&runtime.registry()),
+      m_anchorSolver(runtime.registry()),
       m_disp(&runtime.dispatcher())
 {
 }
@@ -886,6 +889,7 @@ LayoutSystem::LayoutSystem(LayoutSystem&& other) noexcept
     : m_yogaConfig(other.m_yogaConfig),
       m_entityToNode(std::move(other.m_entityToNode)),
       m_reg(other.m_reg),
+      m_anchorSolver(*other.m_reg),
       m_disp(other.m_disp)
 {
     other.m_yogaConfig = nullptr;
@@ -911,6 +915,7 @@ LayoutSystem& LayoutSystem::operator=(LayoutSystem&& other) noexcept
         m_yogaConfig = other.m_yogaConfig;
         m_entityToNode = std::move(other.m_entityToNode);
         m_reg = other.m_reg;
+        m_anchorSolver.rebind(*m_reg);
         m_disp = other.m_disp;
         other.m_yogaConfig = nullptr;
     }
@@ -942,6 +947,8 @@ void LayoutSystem::update()
         return;
     }
     cleanupInvalidNodes();
+    // 每帧布局前重建依赖索引：目标失效处理与“无锚点 root 跳过”都依赖它。
+    m_anchorDependencies.Rebuild(*m_reg);
     if (!m_pendingAnchorInvalidations.empty())
     {
         for (const entt::entity destroyed : m_pendingAnchorInvalidations)
@@ -1006,210 +1013,162 @@ void LayoutSystem::update()
 
         YGNodeCalculateLayout(rootNode, rootWidth, rootHeight, YGDirectionLTR);
         applyYogaLayout(root, rootNode);
+        measureAnchorImplicitSizes(root);
         applyAnchorLayout(root);
+        applyAnchorSubtreeLayout(root);
         applyWindowCentering(root, rootWidth, rootHeight);
+    }
+}
+
+namespace
+{
+/// 以 Yoga 测量结果更新单轴 implicit size；未产生有效测量时保持原值。
+void UpdateImplicitAxis(components::ImplicitSize& implicit, float measured, bool horizontal)
+{
+    if (!std::isfinite(measured) || measured <= 0.0F)
+    {
+        return;
+    }
+
+    if (horizontal)
+    {
+        implicit.value.x() = measured;
+        implicit.hasWidth = true;
+        return;
+    }
+
+    implicit.value.y() = measured;
+    implicit.hasHeight = true;
+}
+}  // namespace
+
+void LayoutSystem::measureAnchorImplicitSizes(entt::entity root)
+{
+    const auto* anchorsOfRoot = m_anchorDependencies.AnchorsOfRoot(root);
+    if (anchorsOfRoot == nullptr)
+    {
+        return;
+    }
+
+    for (const entt::entity entity : *anchorsOfRoot)
+    {
+        auto* sizeComp = m_reg->try_get<components::Size>(entity);
+        if (sizeComp == nullptr)
+        {
+            continue;
+        }
+
+        // 只有缺少声明尺寸且策略依赖内容的轴才需要测量；显式尺寸（含显式 0）优先。
+        const bool needsWidth =
+            !sizeComp->hasDeclaredWidth && IsSizePolicyAuto(GetSizeAxisPolicy(sizeComp->sizePolicy, true), true);
+        const bool needsHeight =
+            !sizeComp->hasDeclaredHeight && IsSizePolicyAuto(GetSizeAxisPolicy(sizeComp->sizePolicy, false), false);
+        if (!needsWidth && !needsHeight)
+        {
+            continue;
+        }
+
+        YGNodeRef node = getOrCreateNode(entity);
+        if (node == nullptr)
+        {
+            continue;
+        }
+
+        // 已声明轴沿用声明值作为可用空间，未声明轴用 undefined 让 Yoga 按内容测量。
+        // 这里刻意不读取上一帧的 computed size，保证测量结果与锚点求解结果无关。
+        const float availableWidth = needsWidth ? YGUndefined : sizeComp->declaredSize.x();
+        const float availableHeight = needsHeight ? YGUndefined : sizeComp->declaredSize.y();
+        YGNodeCalculateLayout(node, availableWidth, availableHeight, YGDirectionLTR);
+
+        auto& implicit = m_reg->get_or_emplace<components::ImplicitSize>(entity);
+        if (needsWidth)
+        {
+            UpdateImplicitAxis(implicit, YGNodeLayoutGetWidth(node), true);
+        }
+        if (needsHeight)
+        {
+            UpdateImplicitAxis(implicit, YGNodeLayoutGetHeight(node), false);
+        }
     }
 }
 
 void LayoutSystem::applyAnchorLayout(entt::entity root)
 {
-    if (!m_reg->valid(root)) return;
-    const auto lineValue = [this](entt::entity entity, AnchorLine line, bool parentLocal) -> float {
-        const auto* position = m_reg->try_get<components::Position>(entity);
-        const auto* size = m_reg->try_get<components::Size>(entity);
-        if (position == nullptr || size == nullptr) return 0.0F;
-        const float x = parentLocal ? 0.0F : position->value.x();
-        const float y = parentLocal ? 0.0F : position->value.y();
-        if (line == AnchorLine::Left || line == AnchorLine::HorizontalCenter) return x +
-            (line == AnchorLine::HorizontalCenter ? size->size.x() * 0.5F : 0.0F);
-        if (line == AnchorLine::Right) return x + size->size.x();
-        if (line == AnchorLine::Top) return y;
-        if (line == AnchorLine::Baseline)
-        {
-            const auto* anchors = m_reg->try_get<components::Anchors>(entity);
-            return y + (anchors != nullptr ? anchors->value.baselineOffset : 0.0F);
-        }
-        if (line == AnchorLine::VerticalCenter) return y + size->size.y() * 0.5F;
-        return y + size->size.y();
-    };
-    const auto resolveTarget = [this](entt::entity source, const AnchorTarget& target) -> entt::entity {
-        if (target.sibling) return detail::ToInternal(*target.sibling);
-        const auto* hierarchy = m_reg->try_get<components::Hierarchy>(source);
-        return hierarchy != nullptr ? hierarchy->parent : entt::null;
-    };
-    // 尺寸约束统一裁剪：anchor 派生尺寸与用于定位的有效尺寸都必须落在 [minSize, maxSize]，
-    // 且恒为非负有限值，避免 NaN/负尺寸进入 Position/Size。
-    const auto clampSize = [](const components::Size& sizeComp, float value, bool horizontal) -> float {
-        const float minValue = horizontal ? sizeComp.minSize.x() : sizeComp.minSize.y();
-        const float maxValue = horizontal ? sizeComp.maxSize.x() : sizeComp.maxSize.y();
-        float result = std::isfinite(value) ? value : 0.0F;
-        result = std::max(0.0F, result);
-        if (minValue > 0.0F)
-        {
-            result = std::max(result, minValue);
-        }
-        if (maxValue < FLT_MAX)
-        {
-            result = std::min(result, maxValue);
-        }
-        return std::isfinite(result) ? std::max(0.0F, result) : 0.0F;
-    };
-    auto view = m_reg->view<components::Anchors, components::Position, components::Size>();
-    for (const int currentAxis : {0, 1})
+    // 该 root 没有锚点实体时直接跳过，避免为每个脏 root 扫描全局锚点 view。
+    if (!m_anchorDependencies.HasAnchors(root))
     {
-        std::unordered_set<entt::entity> visiting;
-        std::unordered_set<entt::entity> solved;
-        std::function<void(entt::entity)> solve = [&](entt::entity entity)
+        return;
+    }
+
+    // 锚点求解已拆到独立 AnchorSolver；这里只负责把几何变化传播为渲染脏标记。
+    // Anchor 几何在本帧已求解完成，子树由 applyAnchorSubtreeLayout 重算，
+    // 因此不能再标记布局脏，否则会引发多余的整帧重排。
+    const auto changed = m_anchorSolver.solve(root);
+    for (const entt::entity entity : changed)
+    {
+        utils::MarkRenderDirty(m_reg->runtime(), detail::ToPublic(entity));
+    }
+}
+
+void LayoutSystem::applyAnchorSubtreeLayout(entt::entity root)
+{
+    if (!m_reg->valid(root))
+    {
+        return;
+    }
+
+    // 无锚点的 root 不需要这一步；索引同时把遍历范围缩小到本 root。
+    const auto* anchorsOfRoot = m_anchorDependencies.AnchorsOfRoot(root);
+    if (anchorsOfRoot == nullptr)
+    {
+        return;
+    }
+
+    // Anchor 节点已从父 Flex 中移除，根节点计算不会覆盖其几何；
+    // 这里用 solver 已确定的宽高作为可用空间，单独计算其内部子树。
+    for (const entt::entity entity : *anchorsOfRoot)
+    {
+        if (!m_reg->valid(entity))
         {
-            if (!m_reg->valid(entity) || findRoot(entity) != root || solved.contains(entity)) return;
-            if (visiting.contains(entity)) return; // API validation rejects this; keep runtime safe.
-            visiting.insert(entity);
-            auto& anchorsComp = view.get<components::Anchors>(entity);
-            auto& anchors = anchorsComp.value;
-            auto& positionComp = view.get<components::Position>(entity);
-            auto& sizeComp = view.get<components::Size>(entity);
-            auto& position = positionComp.value;
-            auto& size = sizeComp.size;
+            continue;
+        }
 
-            // 逐线解析目标有效性：目标失效/跨层时标记 unresolved，本帧按无该 binding 回退。
-            const auto* hierarchy = m_reg->try_get<components::Hierarchy>(entity);
-            const entt::entity parent = hierarchy != nullptr ? hierarchy->parent : entt::null;
-            bool targetLost = false;
-            for (std::size_t lineIndex = 0; lineIndex < anchors.bindings.size(); ++lineIndex)
+        YGNodeRef node = getOrCreateNode(entity);
+        if (node == nullptr)
+        {
+            continue;
+        }
+
+        const auto& size = m_reg->get<components::Size>(entity).size;
+        YGNodeCalculateLayout(node, size.x(), size.y(), YGDirectionLTR);
+
+        const auto* hierarchy = m_reg->try_get<components::Hierarchy>(entity);
+        if (hierarchy == nullptr || hierarchy->children.empty())
+        {
+            continue;
+        }
+
+        std::uint32_t yogaChildIndex = 0U;
+        const std::uint32_t childCount = YGNodeGetChildCount(node);
+        for (const entt::entity child : hierarchy->children)
+        {
+            if (!IsLayoutParticipant(*m_reg, child))
             {
-                const auto& binding = anchors.bindings[lineIndex];
-                if (!binding)
-                {
-                    anchors.unresolved[lineIndex] = false;
-                    continue;
-                }
-                const entt::entity target = resolveTarget(entity, binding->target);
-                bool valid = m_reg->valid(target) && target != entity && target != entt::null;
-                if (valid && binding->target.sibling)
-                {
-                    const auto* targetHierarchy = m_reg->try_get<components::Hierarchy>(target);
-                    valid = targetHierarchy != nullptr && targetHierarchy->parent == parent;
-                }
-                anchors.unresolved[lineIndex] = !valid;
-                targetLost = targetLost || !valid;
+                continue;
             }
-            if (targetLost)
+            // 嵌套 Anchor 子节点由本阶段的其它迭代单独求解，不占父 Flex 子索引。
+            if (m_reg->any_of<components::Anchors>(child))
             {
-                if (!anchorsComp.targetLostReported)
-                {
-                    anchorsComp.lastDiagnostic = AnchorDiagnostic::TargetLost;
-                    anchorsComp.targetLostReported = true;
-                }
+                continue;
+            }
+            if (yogaChildIndex >= childCount)
+            {
+                break;
             }
 
-            const auto* implicit = m_reg->try_get<components::ImplicitSize>(entity);
-            const auto declaredWidth = size.x();
-            const auto declaredHeight = size.y();
-            const float intrinsicWidth = implicit != nullptr && implicit->hasWidth ? implicit->value.x() : size.x();
-            const float intrinsicHeight = implicit != nullptr && implicit->hasHeight ? implicit->value.y() : size.y();
-            const float effectiveWidth = clampSize(sizeComp, declaredWidth > 0.0F ? declaredWidth : intrinsicWidth, true);
-            const float effectiveHeight = clampSize(sizeComp, declaredHeight > 0.0F ? declaredHeight : intrinsicHeight, false);
-            const auto targetLine = [&](AnchorLine line) -> std::optional<float> {
-                const auto& binding = anchors.get(line);
-                if (!binding || anchors.isUnresolved(line)) return std::nullopt;
-                const entt::entity target = resolveTarget(entity, binding->target);
-                if (!m_reg->valid(target)) return std::nullopt;
-                if (m_reg->all_of<components::Anchors, components::Position, components::Size>(target))
-                    solve(target);
-                const bool trailing = line == AnchorLine::Right || line == AnchorLine::Bottom;
-                float margin = binding->offset;
-                if (line == AnchorLine::Left)
-                    margin = anchors.leftMargin.value_or(anchors.margins.left != 0.0F ? anchors.margins.left : margin);
-                if (line == AnchorLine::Right)
-                    margin = anchors.rightMargin.value_or(anchors.margins.right != 0.0F ? anchors.margins.right : margin);
-                if (line == AnchorLine::Top)
-                    margin = anchors.topMargin.value_or(anchors.margins.top != 0.0F ? anchors.margins.top : margin);
-                if (line == AnchorLine::Bottom)
-                    margin = anchors.bottomMargin.value_or(anchors.margins.bottom != 0.0F ? anchors.margins.bottom : margin);
-                const float sign = trailing ? -1.0F : 1.0F;
-                return lineValue(target, binding->line, !binding->target.sibling.has_value()) + sign * margin;
-            };
-            const float oldX = position.x();
-            const float oldY = position.y();
-            const float oldW = size.x();
-            const float oldH = size.y();
-            if (currentAxis == 0)
-            {
-                const auto left = targetLine(AnchorLine::Left);
-                const auto right = targetLine(AnchorLine::Right);
-                const auto center = targetLine(AnchorLine::HorizontalCenter);
-                if (left && right)
-                {
-                    position.x() = *left;
-                    size.x() = clampSize(sizeComp, *right - *left, true);
-                }
-                else if (left && center)
-                {
-                    position.x() = *left;
-                    size.x() = clampSize(sizeComp, 2.0F * (*center - *left), true);
-                }
-                else if (right && center)
-                {
-                    size.x() = clampSize(sizeComp, 2.0F * (*right - *center), true);
-                    position.x() = *right - size.x();
-                }
-                else if (center)
-                {
-                    position.x() = *center - effectiveWidth * 0.5F;
-                }
-                else if (left)
-                {
-                    position.x() = *left;
-                }
-                else if (right)
-                {
-                    position.x() = *right - effectiveWidth;
-                }
-            }
-            else
-            {
-                const auto top = targetLine(AnchorLine::Top);
-                const auto bottom = targetLine(AnchorLine::Bottom);
-                const auto center = targetLine(AnchorLine::VerticalCenter);
-                const auto baseline = targetLine(AnchorLine::Baseline);
-                if (top && bottom)
-                {
-                    position.y() = *top;
-                    size.y() = clampSize(sizeComp, *bottom - *top, false);
-                }
-                else if (top && center)
-                {
-                    position.y() = *top;
-                    size.y() = clampSize(sizeComp, 2.0F * (*center - *top), false);
-                }
-                else if (bottom && center)
-                {
-                    size.y() = clampSize(sizeComp, 2.0F * (*bottom - *center), false);
-                    position.y() = *bottom - size.y();
-                }
-                else if (baseline)
-                {
-                    position.y() = *baseline - anchors.baselineOffset;
-                }
-                else if (center)
-                {
-                    position.y() = *center - effectiveHeight * 0.5F;
-                }
-                else if (top)
-                {
-                    position.y() = *top;
-                }
-                else if (bottom)
-                {
-                    position.y() = *bottom - effectiveHeight;
-                }
-            }
-            visiting.erase(entity);
-            solved.insert(entity);
-            if (oldX != position.x() || oldY != position.y() || oldW != size.x() || oldH != size.y())
-                utils::MarkLayoutDirty(m_reg->runtime(), entity);
-        };
-        for (const entt::entity entity : view) solve(entity);
+            applyYogaLayout(child, YGNodeGetChild(node, yogaChildIndex));
+            ++yogaChildIndex;
+        }
     }
 }
 
@@ -1280,12 +1239,23 @@ void LayoutSystem::invalidateAnchorTargets(entt::entity destroyed)
 {
     // 公共实体句柄不带版本号，销毁后保留悬空 sibling binding 会在索引复用时误绑定；
     // 因此目标销毁后直接清除相关 binding，并记录一次 AnchorTargetLost 诊断。
-    auto anchorsView = m_reg->view<components::Anchors>();
-    for (const entt::entity source : anchorsView)
+    // 依赖索引把扫描范围从“全部锚点实体”缩小到“指向该目标的锚点实体”。
+    const auto* dependents = m_anchorDependencies.DependentsOf(destroyed);
+    if (dependents == nullptr)
     {
-        auto& anchors = anchorsView.get<components::Anchors>(source);
+        return;
+    }
+
+    for (const entt::entity source : *dependents)
+    {
+        auto* anchorsComp = m_reg->try_get<components::Anchors>(source);
+        if (anchorsComp == nullptr)
+        {
+            continue;
+        }
+
         bool invalidated = false;
-        for (auto& binding : anchors.value.bindings)
+        for (auto& binding : anchorsComp->value.bindings)
         {
             if (binding && binding->target.sibling && detail::ToInternal(*binding->target.sibling) == destroyed)
             {
@@ -1295,9 +1265,9 @@ void LayoutSystem::invalidateAnchorTargets(entt::entity destroyed)
         }
         if (invalidated)
         {
-            anchors.value.clearUnresolved();
-            anchors.lastDiagnostic = AnchorDiagnostic::TargetLost;
-            anchors.targetLostReported = true;
+            anchorsComp->value.clearUnresolved();
+            anchorsComp->lastDiagnostic = AnchorDiagnostic::TargetLost;
+            anchorsComp->targetLostReported = true;
             utils::MarkLayoutDirty(m_reg->runtime(), source);
         }
     }
@@ -1391,7 +1361,9 @@ void LayoutSystem::syncChildren(entt::entity entity, YGNodeRef node)
         expectedChildren.reserve(hierarchy->children.size());
         for (entt::entity const child : hierarchy->children)
         {
-            if (!IsLayoutParticipant(*m_reg, child))
+            // QML anchors 是独立的几何约束，不应同时占用父 Flex 的排列槽位。
+            // 节点仍保留 Yoga 节点，以便其内部子树和 intrinsic size 正常测量。
+            if (!IsLayoutParticipant(*m_reg, child) || m_reg->any_of<components::Anchors>(child))
             {
                 continue;
             }
@@ -1496,7 +1468,8 @@ void LayoutSystem::applyYogaLayout(entt::entity entity, YGNodeRef node)
         const std::uint32_t childCount = YGNodeGetChildCount(frame.node);
         for (entt::entity const child : hierarchy->children)
         {
-            if (!IsLayoutParticipant(*m_reg, child) || yogaChildIndex >= childCount)
+            if (!IsLayoutParticipant(*m_reg, child) || m_reg->any_of<components::Anchors>(child) ||
+                yogaChildIndex >= childCount)
             {
                 continue;
             }

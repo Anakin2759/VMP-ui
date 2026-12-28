@@ -60,7 +60,8 @@ void AnchorDependencyIndex::Rebuild(ui::Registry& registry)
         const entt::entity root = findRoot(registry, source);
         if (root != entt::null)
         {
-            pushUnique(m_anchorsByRoot[root], source);
+            // view 中每个源实体恰好出现一次，无需扫描已有 root 成员。
+            m_anchorsByRoot[root].push_back(source);
         }
 
         const auto& anchors = view.get<components::Anchors>(source).value;

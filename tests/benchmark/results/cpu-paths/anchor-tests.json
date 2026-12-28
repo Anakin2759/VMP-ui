@@ -1,0 +1,413 @@
+{
+  "tests": 38,
+  "failures": 0,
+  "disabled": 0,
+  "errors": 0,
+  "timestamp": "2026-11-13T11:01:54Z",
+  "time": "0.588s",
+  "name": "AllTests",
+  "testsuites": [
+    {
+      "name": "AnchorsTest",
+      "tests": 36,
+      "failures": 0,
+      "disabled": 0,
+      "errors": 0,
+      "timestamp": "2026-11-13T11:01:54Z",
+      "time": "0.582s",
+      "testsuite": [
+        {
+          "name": "FillUsesAllParentEdges",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 86,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ParentWithoutAnchorsRemainsReadOnly",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 103,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "SiblingWithoutAnchorsRemainsReadOnly",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 129,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "DuplicateSiblingDependenciesSolveInOnePass",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 157,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "SampleSidebarContentFirstFrameAndResize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 185,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "CenterUsesMeasuredSizeAndOffsets",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 234,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.012s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "EdgeAnchorsRespectInsets",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 248,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.015s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ResizeRecalculatesFillAndCenter",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 265,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.013s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "CenterAfterFillUsesDeclaredSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 281,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ClearRestoresFlexLayout",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 307,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ClearAnchorsKeepsCurrentDeclaredSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 322,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ClearFillRestoresDeclaredSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 335,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ExplicitZeroSizeIsNotReplacedByImplicitSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 352,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ImplicitSizeIsSeparateFromDeclaredSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 372,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "RejectsConflictingNonFiniteAndInvalidAnchors",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 389,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "NewApiSupportsLineAndZeroCenterOffset",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 422,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.013s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "SiblingTargetUsesParentLocalGeometry",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 441,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "AnchorChildDoesNotOccupyParentFlexSlot",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 459,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "AnchorNodeSubtreeStillLaidOut",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 478,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.015s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "AnchorSolveDoesNotScheduleExtraLayoutPass",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 505,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:54Z",
+          "time": "0.013s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "SiblingChainSolvesInDependencyOrder",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 518,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.015s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "TargetResizePropagatesToDependentSibling",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 543,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "DependencyIndexTracksSiblingAndParentTargets",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 563,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.018s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "AutoSizedAnchorUsesMeasuredImplicitSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 599,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.015s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ImplicitSizeNotOverriddenByAnchorResultOnSecondLayout",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 624,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.015s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ClearLineAndAllDoNotRestoreSizeSnapshot",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 643,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "SupportsNegativeAndExplicitMarginOverrides",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 659,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "RejectsLongSiblingCycle",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 677,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "BaselineUsesExplicitOffsetAndNonTextDefaultsToZero",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 692,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ClampsDoubleEdgeSizeToMaxSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 713,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ClampsDoubleEdgeSizeToMinSize",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 730,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "DestroyedSiblingTargetClearsBindingAndReportsDiagnostic",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 749,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.013s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "ReparentInvalidatesSiblingBindingWithDiagnostic",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 771,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.014s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "TopologicalSortHandlesComplexDependencyGraph",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 794,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.016s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "TopologicalSortHandlesDiamondDependency",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 825,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.025s",
+          "classname": "AnchorsTest"
+        },
+        {
+          "name": "LargeDepthChainDoesNotOverflow",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_Anchors.cpp",
+          "line": 852,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.032s",
+          "classname": "AnchorsTest"
+        }
+      ]
+    },
+    {
+      "name": "AnchorPerformanceContracts",
+      "tests": 2,
+      "failures": 0,
+      "disabled": 0,
+      "errors": 0,
+      "timestamp": "2026-11-13T11:01:55Z",
+      "time": "0.004s",
+      "testsuite": [
+        {
+          "name": "FourDistinctVerticalDependenciesAreBounded",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_AnchorPerformanceContracts.cpp",
+          "line": 10,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0s",
+          "classname": "AnchorPerformanceContracts"
+        },
+        {
+          "name": "RootMembershipUniqueAndQueriesStableUntilRebuild",
+          "file": "D:\\code\\VMP-ui\\tests\\unittest\\test_AnchorPerformanceContracts.cpp",
+          "line": 38,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-11-13T11:01:55Z",
+          "time": "0.003s",
+          "classname": "AnchorPerformanceContracts"
+        }
+      ]
+    }
+  ]
+}

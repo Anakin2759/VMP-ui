@@ -79,6 +79,7 @@ target_link_libraries(ui_unit_tests PRIVATE freetype harfbuzz)
 
 add_ui_test_executable(ui_ecs_tests
     test_Anchors.cpp
+    test_AnchorPerformanceContracts.cpp
     test_MainWindow.cpp
     test_TweenSystem.cpp
     test_AnimationLifecycle.cpp

@@ -1,9 +1,11 @@
 #include "AnchorSolver.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "common/Tags.hpp"
@@ -289,8 +291,8 @@ class AxisSolveContext
     struct DependencyGraph
     {
         std::vector<entt::entity> entities;
-        std::unordered_map<entt::entity, std::vector<entt::entity>> dependencies;
-        std::unordered_map<entt::entity, int> inDegree;
+        std::unordered_map<entt::entity, std::vector<entt::entity>> dependents;
+        std::unordered_map<entt::entity, std::size_t> inDegree;
     };
 
     /// 构建依赖图
@@ -307,31 +309,24 @@ class AxisSolveContext
             }
         }
 
-        // 构建依赖关系
+        // 固定节点集合与遍历顺序；非求解节点仅提供只读几何，不加入图。
+        std::ranges::sort(graph.entities);
         for (const entt::entity entity : graph.entities)
         {
-            auto deps = collectDependencies(entity);
-            graph.dependencies[entity] = deps;
             graph.inDegree[entity] = 0;
-
-            // 确保依赖的实体也在图中
-            for (const entt::entity dep : deps)
-            {
-                if (std::ranges::find(graph.entities, dep) == graph.entities.end())
-                {
-                    graph.entities.push_back(dep);
-                    graph.dependencies[dep] = collectDependencies(dep);
-                    graph.inDegree[dep] = 0;
-                }
-            }
+            graph.dependents[entity] = {};
         }
 
-        // 计算入度
-        for (const auto& [entity, deps] : graph.dependencies)
+        // 入度是本节点尚未求解的依赖数；反向边由依赖目标指向使用者。
+        for (const entt::entity entity : graph.entities)
         {
-            for (const entt::entity dep : deps)
+            for (const entt::entity dep : collectDependencies(entity))
             {
-                graph.inDegree[dep]++;
+                if (graph.inDegree.contains(dep))
+                {
+                    ++graph.inDegree.at(entity);
+                    graph.dependents.at(dep).push_back(entity);
+                }
             }
         }
 
@@ -342,7 +337,7 @@ class AxisSolveContext
     [[nodiscard]] static std::vector<entt::entity> topologicalSort(const DependencyGraph& graph)
     {
         std::vector<entt::entity> result;
-        std::unordered_map<entt::entity, int> inDegreeWork = graph.inDegree;
+        auto inDegreeWork = graph.inDegree;
 
         // 收集入度为 0 的实体
         std::vector<entt::entity> queue;
@@ -362,25 +357,31 @@ class AxisSolveContext
             result.push_back(current);
 
             // 降低依赖当前实体的其他实体的入度
-            for (const auto& [otherEntity, deps] : graph.dependencies)
+            for (const entt::entity dependent : graph.dependents.at(current))
             {
-                if (std::ranges::find(deps, current) != deps.end())
+                if (--inDegreeWork.at(dependent) == 0)
                 {
-                    inDegreeWork[otherEntity]--;
-                    if (inDegreeWork[otherEntity] == 0)
-                    {
-                        queue.push_back(otherEntity);
-                    }
+                    queue.push_back(dependent);
                 }
             }
         }
 
         return result;
     }
-    /// 收集实体的所有依赖目标
-    [[nodiscard]] std::vector<entt::entity> collectDependencies(entt::entity entity) const
+    struct Dependencies
     {
-        std::vector<entt::entity> deps;
+        // 水平轴3条线；垂直轴额外包含Baseline，因此最多4个目标。
+        std::array<entt::entity, 4> values{};
+        std::size_t count = 0;
+        std::array<entt::entity, 4>::iterator begin() { return values.begin(); }
+        std::array<entt::entity, 4>::iterator end() { return values.begin() + static_cast<std::ptrdiff_t>(count); }
+        void push_back(entt::entity value) { values.at(count++) = value; }
+    };
+
+    /// 收集实体的所有依赖目标
+    [[nodiscard]] Dependencies collectDependencies(entt::entity entity) const
+    {
+        Dependencies deps;
 
         if (!m_registry->valid(entity) ||
             !m_registry->all_of<components::Anchors, components::Position, components::Size>(entity))
@@ -423,13 +424,18 @@ class AxisSolveContext
             }
         }
 
+        // 同一轴的多条边可以引用同一目标，但只产生一条拓扑依赖。
+        std::ranges::sort(deps);
+        deps.count = static_cast<std::size_t>(std::ranges::unique(deps).begin() - deps.begin());
         return deps;
     }
 
     /// 求解单个实体（非递归版本）
     void solveEntity(entt::entity entity)
     {
-        if (!m_registry->valid(entity) || FindRoot(*m_registry, entity) != m_root)
+        if (!m_registry->valid(entity) ||
+            !m_registry->all_of<components::Anchors, components::Position, components::Size>(entity) ||
+            FindRoot(*m_registry, entity) != m_root)
         {
             return;
         }

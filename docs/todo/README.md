@@ -22,6 +22,7 @@
 | P1 | `ADAPTIVE_PLATFORM_SCALING_PLAN.md` | PLANNED | 自适应平台缩放边界 |
 | P1 | `RICH_TEXT_PLAN.md` | PLANNED | 富文本解析、布局和渲染 |
 | P1 | `SVG_SUPPORT_PLAN.md` | NEEDS-REVIEW | SVG 资源、缓存和渲染 API |
+| P1 | `EXTERNAL_RENDER_BACKEND_PLAN.md` | PLANNED | 公共渲染后端接口与外部实现注入 |
 | P2 | `SCALING_WHITE_BORDER_OPTIMIZATION_PLAN.md` | PLANNED | 缩放像素基线与修复 |
 | P2 | `TEST_MODULE_REVIEW_PLAN_2026-06-04.md` | NEEDS-REVIEW | 测试分类和 CI 隔离 |
 | P2 | `THEME_STYLE_SYSTEM_PLAN.md` | DONE（最小范围） | 完整 CSS/Style 能力需另立规划 |
